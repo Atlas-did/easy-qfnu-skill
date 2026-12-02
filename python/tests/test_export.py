@@ -71,6 +71,19 @@ class IcsExportTest(unittest.TestCase):
         self.assertEqual(events[0]["start"], "20260922T080500")
         self.assertEqual(events[0]["end"], "20260922T093000")
 
+    def test_season_transitions_and_overrides(self):
+        from qfnu.export import build_events
+        from qfnu.jwxt import parse_jwxt_command
+
+        self.assertIsNone(parse_jwxt_command("export", ["--season", "auto"])[1])
+        for monday, weekday, expected in [("2027-04-19", "周六", ["140000", "143000"]),
+                                          ("2027-09-20", "周五", ["143000", "140000"])]:
+            item = dict(self._items()[0], day=weekday, sections=[6])
+            for mode, clocks in [("auto", expected), ("winter", ["140000"] * 2), ("summer", ["143000"] * 2)]:
+                with self.subTest(monday=monday, mode=mode):
+                    events = build_events([item], monday, mode)
+                    self.assertEqual([e["start"].split("T")[1] for e in events], clocks)
+
     def test_stable_distinct_uids(self):
         import subprocess
 

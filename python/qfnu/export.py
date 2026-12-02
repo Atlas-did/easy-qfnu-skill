@@ -111,7 +111,7 @@ def dedupe_items(items):
     return result
 
 
-def build_events(items, semester_start, season="winter"):
+def build_events(items, semester_start, season="auto"):
     """课表条目 -> 事件列表（已按周展开并排序）。"""
     events = []
     seen = set()
@@ -120,12 +120,15 @@ def build_events(items, semester_start, season="winter"):
         if not weekday:
             continue
         sections = item.get("sections") or []
-        span = span_for_sections(sections, season)
-        if span is None:
-            continue
-        start_clock, end_clock = span
         for week in item.get("weeks") or []:
             day = date_add_days(semester_start, (week - 1) * 7 + (weekday - 1))
+            actual_season = season
+            if season == "auto":
+                actual_season = "summer" if "05-01" <= day[5:] < "10-01" else "winter"
+            span = span_for_sections(sections, actual_season)
+            if span is None:
+                continue
+            start_clock, end_clock = span
             compact = day.replace("-", "")
             identity = (day, sections, item.get("course_name", ""), item.get("room", ""), item.get("teacher", ""))
             uid = hashlib.sha256(json.dumps(identity).encode("utf-8")).hexdigest() + "@easy-qfnu"

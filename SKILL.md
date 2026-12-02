@@ -33,6 +33,8 @@ Current coverage:
 - Qiangzhi JWXT login/session (`http://zhjw.qfnu.edu.cn/`)
 - Read-only JWXT course-grade queries
 - Read-only JWXT semester-schedule queries
+- 导出课表日历前，先确认缺失的信息：「要导出哪个学期（当前学期也可以）？这学期全程用夏季作息、全程用春秋冬作息，还是按上课日期切换？」已明确的信息不要重复问。不要仅凭“春季学期”“秋季学期”推断全学期作息。
+- 用户确认后运行 `easy-qfnu jwxt export --season summer|winter|auto`（三选一）。当前学期省略 `--semester`，由教务当前周回推第一周周一；其他学期传学期编号并确认第一周周一，使用 `--semester-start`。跨季选 auto：5 月 1 日起用夏季，10 月 1 日起恢复春秋冬。此表自 2026 年 8 月启用；更早的课程需先核对当时的作息表，不要套用新表。
 - Read-only JWXT exam-arrangement queries (`考试安排查询`)
 - Read-only JWXT training-program and completion queries (`培养方案及完成情况`)
 - JWXT student-evaluation preview and explicitly confirmed submission

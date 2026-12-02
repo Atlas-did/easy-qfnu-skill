@@ -52,7 +52,7 @@ def _action_export(client, command):
         command["mode"],
         command["output"] or "qfnu.ics",
         command["semester_start"],
-        command["season"] or "winter",
+        command["season"] or "auto",
         command["name"],
     )
 
@@ -147,7 +147,7 @@ JWXT_COMMANDS = (
         "extra": (
             "--out <路径>（默认 qfnu.ics）",
             "--semester-start <YYYY-MM-DD>（第一周周一；当前学期自动获取，指定学期时需提供）",
-            "--season winter|summer（默认 winter；summer 为五一至十一期间）",
+            "--season auto|winter|summer（auto 按上课日期切换；另两项为全学期固定作息）",
         ),
     },
     {"name": "classrooms", "summary": "查询不上课教室", "kind": "action", "run": _action_classrooms},
@@ -316,8 +316,8 @@ def set_value_option(command, arg, value):
     elif arg == "--semester-start" and command["action"] == "export":
         command["semester_start"] = value
     elif arg == "--season" and command["action"] == "export":
-        if value not in ("winter", "summer"):
-            raise ValueError("--season must be winter or summer")
+        if value not in ("auto", "winter", "summer"):
+            raise ValueError("--season must be auto, winter or summer")
         command["season"] = value
     elif arg == "--name" and command["action"] == "export":
         command["name"] = value

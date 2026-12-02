@@ -8,6 +8,10 @@
 也避免 RRULE 在调休、停课时的错位。
 """
 
+import datetime
+import hashlib
+import json
+
 from .jwxt_schedule import schedule as fetch_schedule
 from .timeslots import span_for_sections
 from .result import success
@@ -22,7 +26,6 @@ WEEKDAY_INDEX = {
     "周日": 7,
 }
 
-DEFAULT_WEEKS = 20
 DEFAULT_START = "2026-09-21"
 
 
@@ -56,8 +59,6 @@ def fold_line(line):
 
 def date_add_days(iso_date, days):
     """在 ISO 日期上加减天数。"""
-    import datetime
-
     base = datetime.date.fromisoformat(iso_date)
     return (base + datetime.timedelta(days=days)).isoformat()
 
@@ -86,9 +87,10 @@ def dedupe_items(items):
     return result
 
 
-def build_events(items, semester_start=DEFAULT_START, season="winter", total_weeks=DEFAULT_WEEKS):
+def build_events(items, semester_start=DEFAULT_START, season="winter"):
     """课表条目 -> 事件列表（已按周展开并排序）。"""
     events = []
+    seen = set()
     for item in dedupe_items(items):
         weekday = WEEKDAY_INDEX.get(item.get("day", ""))
         if not weekday:
@@ -98,10 +100,14 @@ def build_events(items, semester_start=DEFAULT_START, season="winter", total_wee
         if span is None:
             continue
         start_clock, end_clock = span
-        weeks = item.get("weeks") or list(range(1, total_weeks + 1))
-        for week in weeks:
+        for week in item.get("weeks") or []:
             day = date_add_days(semester_start, (week - 1) * 7 + (weekday - 1))
             compact = day.replace("-", "")
+            identity = (day, sections, item.get("course_name", ""), item.get("room", ""), item.get("teacher", ""))
+            uid = hashlib.sha256(json.dumps(identity).encode("utf-8")).hexdigest() + "@easy-qfnu"
+            if uid in seen:
+                continue
+            seen.add(uid)
             start = compact + "T" + start_clock.replace(":", "") + "00"
             end = compact + "T" + end_clock.replace(":", "") + "00"
             parts = []
@@ -112,9 +118,7 @@ def build_events(items, semester_start=DEFAULT_START, season="winter", total_wee
                 parts.append("第 " + ",".join(str(value) for value in sections) + " 节")
             events.append(
                 {
-                    "uid": compact + "-" + start_clock.replace(":", "") + "-"
-                    + str(abs(hash(item.get("course_name", "") + item.get("room", ""))) % (10 ** 12))
-                    + "@easy-qfnu",
+                    "uid": uid,
                     "start": start,
                     "end": end,
                     "summary": item.get("course_name", ""),
@@ -138,12 +142,13 @@ def render_ics(events, calendar_name="QFNU 课表"):
         "X-WR-CALNAME:" + escape_text(calendar_name),
         "X-WR-TIMEZONE:Asia/Shanghai",
     ]
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     for event in events:
         lines.extend(
             [
                 "BEGIN:VEVENT",
                 "UID:" + event["uid"],
-                "DTSTAMP:" + event["start"] + "Z",
+                "DTSTAMP:" + stamp,
                 "DTSTART;TZID=Asia/Shanghai:" + event["start"],
                 "DTEND;TZID=Asia/Shanghai:" + event["end"],
                 "SUMMARY:" + escape_text(event["summary"]),
@@ -162,6 +167,8 @@ def export_ics(client, semester, week, mode, output, semester_start, season, nam
     if not result.get("ok"):
         return result
     items = result.get("items") or []
+    blocks = dedupe_items(items)
+    skipped = sum(not item.get("weeks") for item in blocks)
     events = build_events(items, semester_start=semester_start, season=season)
     text = render_ics(events, calendar_name=name or "QFNU 课表")
     path = output
@@ -182,7 +189,8 @@ def export_ics(client, semester, week, mode, output, semester_start, season, nam
             "week": result.get("week", ""),
             "season": season,
             "semester_start": semester_start,
-            "course_blocks": len(dedupe_items(items)),
+            "course_blocks": len(blocks),
+            "warnings": [f"已跳过 {skipped} 个周次不明的课程块，请核对原课表。"] if skipped else [],
             "events": len(events),
             "path": path,
             "url": result.get("url", ""),

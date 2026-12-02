@@ -314,13 +314,13 @@ def set_value_option(command, arg, value):
     elif arg == "--xqlb" or arg == "--term-category":
         command["xqlb"] = value
     # ICS 导出的学期起始日、季节与日历名。
-    elif arg == "--semester-start":
+    elif arg == "--semester-start" and command["action"] == "export":
         command["semester_start"] = value
-    elif arg == "--season":
+    elif arg == "--season" and command["action"] == "export":
         if value not in ("winter", "summer"):
             raise ValueError("--season must be winter or summer")
         command["season"] = value
-    elif arg == "--name":
+    elif arg == "--name" and command["action"] == "export":
         command["name"] = value
     # 教室课表的周次范围、星期与大节范围：这里只把取值收进命令，校验留给 classrooms 动作。
     elif arg == "--week-end":

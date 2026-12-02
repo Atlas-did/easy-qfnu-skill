@@ -70,3 +70,46 @@ class IcsExportTest(unittest.TestCase):
         events = build_events(self._items(), semester_start="2026-09-21")
         self.assertEqual(events[0]["start"], "20260922T080500")
         self.assertEqual(events[0]["end"], "20260922T093000")
+
+    def test_stable_distinct_uids(self):
+        import subprocess
+
+        item = self._items()[0]
+        items = [item, dict(item, teacher="另一位教师"), dict(item, weeks=[1])]
+        script = ("import sys,json; from qfnu.export import build_events; "
+                  "print(json.dumps([e['uid'] for e in build_events(json.load(sys.stdin))]))")
+        results = [subprocess.check_output([sys.executable, "-c", script], input=json.dumps(items),
+                   text=True, env=dict(os.environ, PYTHONHASHSEED=seed, PYTHONPATH=sys.path[0]))
+                   for seed in ("1", "2")]
+        self.assertEqual(results[0], results[1])
+        uids = json.loads(results[0])
+        self.assertEqual(len(uids), 4)
+        self.assertEqual(len(set(uids)), 4)
+
+    def test_unknown_weeks_reported_and_timestamp_is_utc(self):
+        from datetime import datetime, timezone
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from qfnu.export import export_ics
+
+        items = self._items() + [dict(self._items()[0], weeks=[])]
+        with TemporaryDirectory() as directory, patch("qfnu.export.fetch_schedule",
+                return_value={"ok": True, "items": items}):
+            path = Path(directory) / "test.ics"
+            before = datetime.now(timezone.utc).replace(microsecond=0)
+            result = export_ics(None, "", "", "", str(path), "2026-09-21", "winter", "课表")
+            after = datetime.now(timezone.utc)
+            self.assertEqual(result["events"], 2)
+            self.assertIn("1 个周次不明", result["warnings"][0])
+            stamps = [line[8:] for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("DTSTAMP:")]
+            self.assertEqual(len(stamps), 2)
+            for stamp in stamps:
+                self.assertTrue(before <= datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc) <= after)
+
+    def test_export_only_options(self):
+        from qfnu.jwxt import parse_jwxt_command
+
+        for option, value in [("--name", "课表"), ("--season", "summer"), ("--semester-start", "2026-09-21")]:
+            self.assertIsNone(parse_jwxt_command("export", [option, value])[1])
+            self.assertIsNotNone(parse_jwxt_command("grades", [option, value])[1])

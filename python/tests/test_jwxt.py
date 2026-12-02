@@ -1332,11 +1332,45 @@ class QFNUScheduleDetailTest(unittest.TestCase):
         self.assertEqual(second["teacher"], "陈仁栋")
 
     def test_period_has_no_html_entity(self):
+        self.assertNotIn("&nbsp;", parse_schedule(QFNU_CELL_TABLE)[1][0]["period"])
         _rows, items = parse_schedule(QFNU_CELL_TABLE)
         for item in items:
             self.assertNotIn("&nbsp;", item["period"])
             self.assertNotIn("\xa0", item["period"])
         self.assertEqual(items[0]["period"], "第3~5节")
+
+    def test_plain_teacher_and_room(self):
+        from qfnu.jwxt_schedule import cell_courses
+
+        item, = cell_courses("大学英语<br>张三<br>教1-101", "周一", "第1节", (1, 1))
+        self.assertEqual((item["teacher"], item["room"]), ("张三", "教1-101"))
+
+    def test_visible_fields_and_legacy_text(self):
+        visible, hidden = QFNU_CELL_TABLE.split('id="AA-1-2"')
+        hidden = hidden.replace("<font title='教室'>数学楼506、508</font>", "", 1)
+        item = parse_schedule(visible + 'id="AA-1-2"' + hidden)[1][0]
+        self.assertEqual(item["room"], "数学楼506、508")
+        self.assertEqual(item["sections"], [5])
+        self.assertEqual(item["lines"], ["C语言程序设计", "1-18(周)", "数学楼506、508"])
+        self.assertEqual(item["text"], " ".join(item["lines"]))
+
+    def test_captcha_respects_explicit_path(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock, patch
+        from qfnu.jwxt_auth import captcha
+
+        image = bytes.fromhex("ffd8ff")
+        client = Mock(session_path="session")
+        client.request.return_value = (200, "", image)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "image.png"
+            with patch("qfnu.jwxt_auth.default_captcha_output", return_value=str(path)):
+                self.assertEqual(captcha(client, "")["captcha_image_path"], str(path.with_suffix(".jpg")))
+            result = captcha(client, str(path))
+            self.assertEqual(result["image_extension"], ".jpg")
+            self.assertEqual(result["captcha_image_path"], str(path))
+            self.assertEqual(path.read_bytes(), image)
 
     def test_weeks_are_integers(self):
         _rows, items = parse_schedule(QFNU_CELL_TABLE)

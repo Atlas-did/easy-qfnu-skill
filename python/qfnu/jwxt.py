@@ -6,7 +6,6 @@ import sys
 from .jwxt_auth import (
     captcha,
     clear_credentials_file,
-    default_captcha_output,
     load_credentials_file,
     login,
     resolve_week,
@@ -25,7 +24,7 @@ from .result import command_usage, failure, success, wants_help, write_json
 
 
 def _action_captcha(client, command):
-    return captcha(client, command["output"] or default_captcha_output())
+    return captcha(client, command["output"])
 
 
 def _action_login(client, command):

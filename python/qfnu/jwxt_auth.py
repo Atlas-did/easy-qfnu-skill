@@ -257,8 +257,7 @@ def captcha(client, output):
     client.reset_jar()
     init_session(client)
     image = fetch_captcha(client)
-    path = os.path.abspath(output)
-    path = align_image_extension(path, image)
+    path = os.path.abspath(output or align_image_extension(default_captcha_output(), image))
     write_private_file(path, image, "wb")
     client.persist({"captcha_pending": True})
     return success(

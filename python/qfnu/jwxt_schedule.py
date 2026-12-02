@@ -246,7 +246,7 @@ def course_name_of(block_html, lines):
     return lines[0] if lines else ""
 
 
-def course_from_segment(lines, hidden_fields, day, period, row_sections, block_html=""):
+def course_from_segment(lines, hidden_fields, day, period, block_html=""):
     """把一个文本块整理成课程条目。"""
     if not lines:
         return None
@@ -274,14 +274,16 @@ def course_from_segment(lines, hidden_fields, day, period, row_sections, block_h
     sections = parse_sections(hidden_fields.get("周次(节次)", ""))
     if not sections:
         sections = parse_sections(joined)
-    if not sections and row_sections[0] is not None:
-        sections = list(range(row_sections[0], row_sections[1] + 1))
 
     # 教师：优先隐藏层字段
     teacher = hidden_fields.get("老师", "") or hidden_fields.get("教师", "")
 
     # 教室：优先隐藏层，其次在纯文本行里找
     room = hidden_fields.get("教室", "") or hidden_fields.get("地点", "")
+    if not hidden_fields and len(text_rows) >= 3:
+        candidate = text_rows[1]
+        if not WEEK_FIELD_RE.search(candidate) and not SECTION_FIELD_RE.search(candidate):
+            teacher = candidate
     if not room:
         for line in text_rows:
             if line == name:
@@ -295,16 +297,6 @@ def course_from_segment(lines, hidden_fields, day, period, row_sections, block_h
             room = line
             break
 
-    # 纯文本排版下没有 title 字段：课程名后的第 1 行通常是教师，第 2 行是教室
-    if not teacher and len(text_rows) >= 2:
-        candidate = text_rows[1]
-        if candidate != name and not WEEK_FIELD_RE.search(candidate):
-            teacher = candidate
-    if not room and len(text_rows) >= 3:
-        candidate = text_rows[2]
-        if not WEEK_FIELD_RE.search(candidate):
-            room = candidate
-
     return {
         "day": day,
         "period": clean_text(period),
@@ -313,10 +305,7 @@ def course_from_segment(lines, hidden_fields, day, period, row_sections, block_h
         "room": room,
         "weeks": weeks,
         "sections": sections,
-        "start_section": sections[0] if sections else None,
-        "end_section": sections[-1] if sections else None,
-        "lines": lines,
-        "text": joined,
+        "lines": [word for word in joined.split() if word != "-"],
     }
 
 
@@ -366,16 +355,32 @@ def cell_courses(cell_html, day, period, row_sections):
 
     courses = []
     for visible, hidden in pairs:
-        source = hidden if hidden else visible
-        # 先按分隔符切成独立课程块，再逐块提取字段，避免字段互相覆盖
-        for sub_html in split_blocks_html(source or ""):
-            fields = title_fields(sub_html)
-            segment = cell_lines_raw(sub_html)
-            if not segment:
-                continue
-            course = course_from_segment(segment, fields, day, period, row_sections, sub_html)
-            if course is not None:
-                courses.append(course)
+        def parse_layer(layer):
+            result = []
+            for block in split_blocks_html(layer):
+                item = course_from_segment(cell_lines_raw(block), title_fields(block), day, period, block)
+                if item:
+                    result.append(item)
+            return result
+
+        details = parse_layer(hidden)
+        paired = []
+        for item in parse_layer(visible):
+            match = next((i for i, detail in enumerate(details)
+                          if detail["course_name"] == item["course_name"]), None)
+            if match is not None:
+                detail = details.pop(match)
+                for key in ("teacher", "room", "weeks", "sections"):
+                    item[key] = detail[key] or item[key]
+            paired.append(item)
+        for item in paired + details:
+            sections = item["sections"]
+            if not sections and row_sections[0] is not None:
+                sections = item["sections"] = list(range(row_sections[0], row_sections[1] + 1))
+            item["start_section"] = sections[0] if sections else None
+            item["end_section"] = sections[-1] if sections else None
+            item["text"] = " ".join(item["lines"])
+            courses.append(item)
     return courses
 
 

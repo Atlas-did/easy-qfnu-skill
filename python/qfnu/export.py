@@ -12,9 +12,10 @@ import datetime
 import hashlib
 import json
 
+from .jwxt_auth import WEEK_MANUAL_HINT, fetch_teaching_week
 from .jwxt_schedule import schedule as fetch_schedule
 from .timeslots import span_for_sections
-from .result import success
+from .result import failure, success
 
 WEEKDAY_INDEX = {
     "周一": 1,
@@ -26,7 +27,30 @@ WEEKDAY_INDEX = {
     "周日": 7,
 }
 
-DEFAULT_START = "2026-09-21"
+def campus_today():
+    return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date()
+
+
+def resolve_semester_start(client, semester, explicit):
+    hint = "请用 --semester-start YYYY-MM-DD 指定该学期第一周的周一"
+    if explicit:
+        try:
+            start = datetime.date.fromisoformat(explicit)
+        except ValueError:
+            return None, failure("jwxt", "学期起始日期无效", hint)
+        if start.weekday() != 0 or start.isoformat() != explicit:
+            return None, failure("jwxt", "学期起始日期必须是 YYYY-MM-DD 格式的周一", hint)
+        return explicit, None
+    if semester:
+        return None, failure("jwxt", "指定学期时不能直接套用当前教学周", hint)
+    info, error = fetch_teaching_week(client)
+    if error:
+        if error.get("hint") == WEEK_MANUAL_HINT:
+            error = dict(error, hint=hint)
+        return None, error
+    today = campus_today()
+    days = today.weekday() + 7 * (info["current"] - 1)
+    return (today - datetime.timedelta(days=days)).isoformat(), None
 
 
 def escape_text(value):
@@ -87,7 +111,7 @@ def dedupe_items(items):
     return result
 
 
-def build_events(items, semester_start=DEFAULT_START, season="winter"):
+def build_events(items, semester_start, season="winter"):
     """课表条目 -> 事件列表（已按周展开并排序）。"""
     events = []
     seen = set()
@@ -163,6 +187,9 @@ def render_ics(events, calendar_name="QFNU 课表"):
 
 def export_ics(client, semester, week, mode, output, semester_start, season, name):
     """取课表并写出 ICS 文件。"""
+    semester_start, error = resolve_semester_start(client, semester, semester_start)
+    if error:
+        return error
     result = fetch_schedule(client, semester, week, mode)
     if not result.get("ok"):
         return result

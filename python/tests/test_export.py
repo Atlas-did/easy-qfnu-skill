@@ -48,12 +48,12 @@ class IcsExportTest(unittest.TestCase):
         from qfnu.export import build_events, dedupe_items
 
         self.assertEqual(len(dedupe_items(self._items())), 1)
-        self.assertEqual(len(build_events(self._items())), 2)
+        self.assertEqual(len(build_events(self._items(), "2026-09-21")), 2)
 
     def test_ics_structure_is_valid(self):
         from qfnu.export import build_events, render_ics
 
-        text = render_ics(build_events(self._items()), calendar_name="测试")
+        text = render_ics(build_events(self._items(), "2026-09-21"), calendar_name="测试")
         self.assertTrue(text.startswith("BEGIN:VCALENDAR\r\n"))
         self.assertTrue(text.endswith("END:VCALENDAR\r\n"))
         self.assertEqual(text.count("BEGIN:VEVENT"), text.count("END:VEVENT"))
@@ -77,7 +77,7 @@ class IcsExportTest(unittest.TestCase):
         item = self._items()[0]
         items = [item, dict(item, teacher="另一位教师"), dict(item, weeks=[1])]
         script = ("import sys,json; from qfnu.export import build_events; "
-                  "print(json.dumps([e['uid'] for e in build_events(json.load(sys.stdin))]))")
+                  "print(json.dumps([e['uid'] for e in build_events(json.load(sys.stdin), '2026-09-21')]))")
         results = [subprocess.check_output([sys.executable, "-c", script], input=json.dumps(items),
                    text=True, env=dict(os.environ, PYTHONHASHSEED=seed, PYTHONPATH=sys.path[0]))
                    for seed in ("1", "2")]
@@ -113,3 +113,29 @@ class IcsExportTest(unittest.TestCase):
         for option, value in [("--name", "课表"), ("--season", "summer"), ("--semester-start", "2026-09-21")]:
             self.assertIsNone(parse_jwxt_command("export", [option, value])[1])
             self.assertIsNotNone(parse_jwxt_command("grades", [option, value])[1])
+
+    def test_auto_start_uses_current_week_not_query_week(self):
+        from datetime import date
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from qfnu.export import export_ics
+
+        with TemporaryDirectory() as directory, patch("qfnu.export.fetch_teaching_week", return_value=({"current": 3}, None)), patch("qfnu.export.campus_today", return_value=date(2027, 1, 3)), patch("qfnu.export.fetch_schedule", return_value={"ok": True, "items": self._items()}):
+            path = Path(directory) / "schedule.ics"
+            result = export_ics(None, "", "1", "", str(path), "", "winter", "")
+            self.assertEqual(result["semester_start"], "2026-12-14")
+            self.assertIn("DTSTART;TZID=Asia/Shanghai:20261215T080500", path.read_text(encoding="utf-8"))
+
+    def test_unresolved_start_stops_before_fetch_or_write(self):
+        from unittest.mock import patch
+        from qfnu.export import export_ics
+        from qfnu.jwxt_auth import WEEK_MANUAL_HINT
+
+        with patch("qfnu.export.fetch_teaching_week", return_value=(None, {"ok": False, "hint": WEEK_MANUAL_HINT})) as fetch, patch("qfnu.export.fetch_schedule") as schedule:
+            for semester, start in [("", ""), ("2024-2025-1", ""), ("", "2027-01-03")]:
+                result = export_ics(None, semester, "", "", "unused.ics", start, "winter", "")
+                self.assertFalse(result["ok"])
+                self.assertIn("--semester-start", result["hint"])
+            fetch.assert_called_once()
+            schedule.assert_not_called()

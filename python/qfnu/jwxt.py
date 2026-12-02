@@ -12,7 +12,7 @@ from .jwxt_auth import (
     status,
 )
 from .jwxt_classroom import filter_free_rooms, query_empty_classrooms
-from .export import DEFAULT_START, export_ics
+from .export import export_ics
 from .jwxt_client import JWXTClient, JWXTError, default_credentials_path
 from .jwxt_evaluation import evaluate, evaluations
 from .jwxt_exams import exams
@@ -51,7 +51,7 @@ def _action_export(client, command):
         command["week"],
         command["mode"],
         command["output"] or "qfnu.ics",
-        command["semester_start"] or DEFAULT_START,
+        command["semester_start"],
         command["season"] or "winter",
         command["name"],
     )
@@ -146,7 +146,7 @@ JWXT_COMMANDS = (
         "run": _action_export,
         "extra": (
             "--out <路径>（默认 qfnu.ics）",
-            "--semester-start <YYYY-MM-DD>（默认 " + DEFAULT_START + "）",
+            "--semester-start <YYYY-MM-DD>（第一周周一；当前学期自动获取，指定学期时需提供）",
             "--season winter|summer（默认 winter；summer 为五一至十一期间）",
         ),
     },

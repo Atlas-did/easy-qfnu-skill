@@ -4,7 +4,7 @@ Base: `http://zhjw.qfnu.edu.cn/`
 
 Product: Qiangzhi (`强智`) `jsxsd`
 
-Current coverage: login, session, student profile, course grades, semester schedule, training-program completion, live read-only course-selection catalog search during an open round, explicitly confirmed student evaluations, and explicitly confirmed course/teacher recommendation submission. Queries are read-only; do not reconstruct the captcha or encryption flow in the agent; call `scripts/easy-qfnu jwxt`. Never submit a course-selection action.
+Current coverage: login, session, student profile, course grades, semester schedule and confirmed ICS export, training-program completion, live read-only course-selection catalog search during an open round, explicitly confirmed student evaluations, and explicitly confirmed course/teacher recommendation submission. Queries are read-only; do not reconstruct the captcha or encryption flow in the agent; call `scripts/easy-qfnu jwxt`. Never submit a course-selection action.
 
 ## Authentication
 
@@ -56,6 +56,8 @@ easy-qfnu jwxt login --username <student-id> --password <password> --captcha <ca
 easy-qfnu jwxt login --save-credentials yes
 easy-qfnu jwxt grades --semester 2025-2026-3
 easy-qfnu jwxt schedule --semester 2025-2026-3 --week 1
+easy-qfnu jwxt export --season auto                        # preview only
+easy-qfnu jwxt export --season auto --confirm              # write after explicit approval
 easy-qfnu jwxt classrooms --semester 2025-2026-3 --week 3 --weekday 3 --period-start 1  # --week optional
 easy-qfnu jwxt program
 easy-qfnu jwxt program --keyword "高等数学"
@@ -153,6 +155,12 @@ GET /jsxsd/xskb/xskb_list.do?xnxq01id=2025-2026-3&zc=&sfFD=1&kbjcmsid=94786EE0AB
 Use the page's currently selected `kbjcmsid`; never hard-code it.
 
 `jwxt schedule` returns identical `items` and `schedule` arrays. Every non-empty cell contains `day`, the raw `period` text, `course_name` from the first line, detail `lines`, and joined `text`. Skip unknown weekday columns instead of guessing dates.
+
+`jwxt export` converts the parsed schedule into an ICS calendar without changing anything in JWXT. It defaults to preview mode and writes `--out` only when the same command is repeated with `--confirm`. The preview reports `semester_start`, the event `first_date` and `last_date`, `season_plan`, `events`, `course_blocks`, any `warnings`, and the destination `path`; `dry_run: true` and `requires_confirmation: true` mark it as unwritten. After writing, both are `false`.
+
+`--season auto` chooses the timetable for each class date: May 1 through October 1 inclusive uses the summer timetable; other dates use spring/autumn/winter. `summer` or `winter` deliberately overrides every event in that export. The built-in timetable took effect on 2026-08-01; exporting an event before that date fails instead of silently applying the new times. The first period starts at `08:05` after the five-minute current-affairs segment.
+
+Omitting `--semester` exports the current semester. Unless `--semester-start` is supplied, the CLI reads the current teaching week, calculates week 1 Monday, and returns the result in the preview for approval. Supplying `--semester` requires an explicit `--semester-start` that parses as a Monday. Invalid or unresolvable dates fail before the schedule request or file write.
 
 Read-only exam-arrangement query, equivalent to `考试安排查询`: GET the shell to read the default semester, then POST the form the page submits (`ksapQueryForm.action = /jsxsd/xsks/xsksap_list`, `target=fcenter`).
 

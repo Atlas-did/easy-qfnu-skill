@@ -25,6 +25,19 @@ class TimeslotTest(unittest.TestCase):
         # 上午两季相同
         self.assertEqual(span_for_sections([1, 2], "summer"), ("08:05", "09:30"))
 
+    def test_season_boundaries(self):
+        from qfnu.timeslots import season_for_date
+
+        expected = {
+            "2027-04-30": "winter",
+            "2027-05-01": "summer",
+            "2027-10-01": "summer",
+            "2027-10-02": "winter",
+        }
+        for day, season in expected.items():
+            with self.subTest(day=day):
+                self.assertEqual(season_for_date(day), season)
+
     def test_unknown_sections(self):
         from qfnu.timeslots import span_for_sections
 
@@ -77,7 +90,7 @@ class IcsExportTest(unittest.TestCase):
 
         self.assertIsNone(parse_jwxt_command("export", ["--season", "auto"])[1])
         for monday, weekday, expected in [("2027-04-19", "周六", ["140000", "143000"]),
-                                          ("2027-09-20", "周五", ["143000", "140000"])]:
+                                          ("2027-09-27", "周五", ["143000", "140000"])]:
             item = dict(self._items()[0], day=weekday, sections=[6])
             for mode, clocks in [("auto", expected), ("winter", ["140000"] * 2), ("summer", ["143000"] * 2)]:
                 with self.subTest(monday=monday, mode=mode):
@@ -111,7 +124,7 @@ class IcsExportTest(unittest.TestCase):
                 return_value={"ok": True, "items": items}):
             path = Path(directory) / "test.ics"
             before = datetime.now(timezone.utc).replace(microsecond=0)
-            result = export_ics(None, "", "", "", str(path), "2026-09-21", "winter", "课表")
+            result = export_ics(None, "", "", "", str(path), "2026-09-21", "winter", "课表", True)
             after = datetime.now(timezone.utc)
             self.assertEqual(result["events"], 2)
             self.assertIn("1 个周次不明", result["warnings"][0])
@@ -136,7 +149,7 @@ class IcsExportTest(unittest.TestCase):
 
         with TemporaryDirectory() as directory, patch("qfnu.export.fetch_teaching_week", return_value=({"current": 3}, None)), patch("qfnu.export.campus_today", return_value=date(2027, 1, 3)), patch("qfnu.export.fetch_schedule", return_value={"ok": True, "items": self._items()}):
             path = Path(directory) / "schedule.ics"
-            result = export_ics(None, "", "1", "", str(path), "", "winter", "")
+            result = export_ics(None, "", "1", "", str(path), "", "winter", "", True)
             self.assertEqual(result["semester_start"], "2026-12-14")
             self.assertIn("DTSTART;TZID=Asia/Shanghai:20261215T080500", path.read_text(encoding="utf-8"))
 
@@ -152,3 +165,87 @@ class IcsExportTest(unittest.TestCase):
                 self.assertIn("--semester-start", result["hint"])
             fetch.assert_called_once()
             schedule.assert_not_called()
+
+    def test_export_previews_before_writing_and_confirms(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from qfnu.export import export_ics
+
+        item = dict(self._items()[0], day="周一", sections=[6], weeks=[1, 3])
+        fetched = {"ok": True, "items": [item], "semester": "", "week": "", "url": ""}
+        with TemporaryDirectory() as directory, patch(
+            "qfnu.export.fetch_schedule", return_value=fetched
+        ):
+            path = Path(directory) / "schedule.ics"
+            args = (None, "", "", "", str(path), "2027-04-19", "auto", "课表")
+            preview = export_ics(*args)
+            self.assertTrue(preview["ok"])
+            self.assertTrue(preview["dry_run"])
+            self.assertTrue(preview["requires_confirmation"])
+            self.assertFalse(path.exists())
+            self.assertEqual(
+                preview["season_plan"],
+                [
+                    {
+                        "season": "winter",
+                        "events": 1,
+                        "first_date": "2027-04-19",
+                        "last_date": "2027-04-19",
+                    },
+                    {
+                        "season": "summer",
+                        "events": 1,
+                        "first_date": "2027-05-03",
+                        "last_date": "2027-05-03",
+                    },
+                ],
+            )
+            self.assertIn("--confirm", preview["next"])
+
+            written = export_ics(*args, True)
+            self.assertTrue(written["ok"])
+            self.assertFalse(written["dry_run"])
+            self.assertFalse(written["requires_confirmation"])
+            self.assertTrue(path.exists())
+
+    def test_export_rejects_dates_before_schedule_took_effect(self):
+        from unittest.mock import patch
+        from qfnu.export import export_ics
+
+        fetched = {"ok": True, "items": self._items(), "semester": "", "week": "", "url": ""}
+        with patch("qfnu.export.fetch_schedule", return_value=fetched):
+            result = export_ics(None, "", "", "", "unused.ics", "2026-06-01", "auto", "")
+        self.assertFalse(result["ok"])
+        self.assertIn("生效日期", result["error"])
+
+    def test_cli_requires_confirm_to_write_export(self):
+        import io
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from qfnu.jwxt import run_jwxt
+
+        fetched = {"ok": True, "items": self._items(), "semester": "", "week": "", "url": ""}
+        with TemporaryDirectory() as directory, patch(
+            "qfnu.jwxt.prepare_client", return_value=object()
+        ), patch("qfnu.export.fetch_schedule", return_value=fetched):
+            path = Path(directory) / "schedule.ics"
+            args = [
+                "export",
+                "--semester-start",
+                "2026-09-21",
+                "--season",
+                "winter",
+                "--out",
+                str(path),
+            ]
+            preview_out = io.StringIO()
+            self.assertEqual(run_jwxt(args, preview_out), 0)
+            self.assertTrue(json.loads(preview_out.getvalue())["dry_run"])
+            self.assertFalse(path.exists())
+
+            confirmed_out = io.StringIO()
+            self.assertEqual(run_jwxt(args + ["--confirm"], confirmed_out), 0)
+            self.assertFalse(json.loads(confirmed_out.getvalue())["dry_run"])
+            self.assertTrue(path.exists())

@@ -14,7 +14,7 @@ import json
 
 from .jwxt_auth import WEEK_MANUAL_HINT, fetch_teaching_week
 from .jwxt_schedule import schedule as fetch_schedule
-from .timeslots import span_for_sections
+from .timeslots import SCHEDULE_EFFECTIVE_DATE, season_for_date, span_for_sections
 from .result import failure, success
 
 WEEKDAY_INDEX = {
@@ -26,6 +26,11 @@ WEEKDAY_INDEX = {
     "周六": 6,
     "周日": 7,
 }
+
+
+class UnsupportedScheduleDate(ValueError):
+    """课表日期早于当前作息表的生效日期。"""
+
 
 def campus_today():
     return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date()
@@ -122,9 +127,9 @@ def build_events(items, semester_start, season="auto"):
         sections = item.get("sections") or []
         for week in item.get("weeks") or []:
             day = date_add_days(semester_start, (week - 1) * 7 + (weekday - 1))
-            actual_season = season
-            if season == "auto":
-                actual_season = "summer" if "05-01" <= day[5:] < "10-01" else "winter"
+            if day < SCHEDULE_EFFECTIVE_DATE:
+                raise UnsupportedScheduleDate(day)
+            actual_season = season_for_date(day) if season == "auto" else season
             span = span_for_sections(sections, actual_season)
             if span is None:
                 continue
@@ -152,10 +157,30 @@ def build_events(items, semester_start, season="auto"):
                     "location": item.get("room", ""),
                     "description": " ".join(parts),
                     "week": week,
+                    "season": actual_season,
                 }
             )
     events.sort(key=lambda event: event["start"])
     return events
+
+
+def season_plan(events):
+    """汇总实际用于事件作息的季节、数量和日期范围。"""
+    plan = []
+    for season in ("summer", "winter"):
+        dates = [event["start"][:8] for event in events if event["season"] == season]
+        if not dates:
+            continue
+        plan.append(
+            {
+                "season": season,
+                "events": len(dates),
+                "first_date": dates[0][:4] + "-" + dates[0][4:6] + "-" + dates[0][6:],
+                "last_date": max(dates)[:4] + "-" + max(dates)[4:6] + "-" + max(dates)[6:],
+            }
+        )
+    plan.sort(key=lambda item: item["first_date"])
+    return plan
 
 
 def render_ics(events, calendar_name="QFNU 课表"):
@@ -188,8 +213,8 @@ def render_ics(events, calendar_name="QFNU 课表"):
     return "\r\n".join(fold_line(line) for line in lines) + "\r\n"
 
 
-def export_ics(client, semester, week, mode, output, semester_start, season, name):
-    """取课表并写出 ICS 文件。"""
+def export_ics(client, semester, week, mode, output, semester_start, season, name, confirm=False):
+    """预览课表导出；只有明确确认后才写出 ICS 文件。"""
     semester_start, error = resolve_semester_start(client, semester, semester_start)
     if error:
         return error
@@ -199,30 +224,41 @@ def export_ics(client, semester, week, mode, output, semester_start, season, nam
     items = result.get("items") or []
     blocks = dedupe_items(items)
     skipped = sum(not item.get("weeks") for item in blocks)
-    events = build_events(items, semester_start=semester_start, season=season)
+    try:
+        events = build_events(items, semester_start=semester_start, season=season)
+    except UnsupportedScheduleDate as exc:
+        return failure(
+            "jwxt",
+            "课表日期早于作息时间表的生效日期：" + str(exc),
+            "内置作息表自 " + SCHEDULE_EFFECTIVE_DATE + " 起执行；请核对当时适用的作息表",
+        )
     text = render_ics(events, calendar_name=name or "QFNU 课表")
     path = output
+    dates = [event["start"][:8] for event in events]
+    fields = {
+        "semester": result.get("semester", ""),
+        "week": result.get("week", ""),
+        "season": season,
+        "semester_start": semester_start,
+        "first_date": dates[0][:4] + "-" + dates[0][4:6] + "-" + dates[0][6:] if dates else "",
+        "last_date": max(dates)[:4] + "-" + max(dates)[4:6] + "-" + max(dates)[6:] if dates else "",
+        "season_plan": season_plan(events),
+        "course_blocks": len(blocks),
+        "warnings": [f"已跳过 {skipped} 个周次不明的课程块，请核对原课表。"] if skipped else [],
+        "events": len(events),
+        "path": path,
+        "url": result.get("url", ""),
+        "dry_run": not confirm,
+        "requires_confirmation": True,
+    }
+    if not confirm:
+        fields["next"] = "确认上述起始日期、作息和事件数后，重新运行相同命令并追加 --confirm 写出文件"
+        return success("jwxt", fields)
     try:
         with open(path, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
     except OSError as exc:
-        return {
-            "ok": False,
-            "source": "jwxt",
-            "error": "cannot write ics: " + str(exc),
-            "hint": "检查输出路径是否可写",
-        }
-    return success(
-        "jwxt",
-        {
-            "semester": result.get("semester", ""),
-            "week": result.get("week", ""),
-            "season": season,
-            "semester_start": semester_start,
-            "course_blocks": len(blocks),
-            "warnings": [f"已跳过 {skipped} 个周次不明的课程块，请核对原课表。"] if skipped else [],
-            "events": len(events),
-            "path": path,
-            "url": result.get("url", ""),
-        },
-    )
+        return failure("jwxt", "cannot write ics: " + str(exc), "检查输出路径是否可写")
+    fields["dry_run"] = False
+    fields["requires_confirmation"] = False
+    return success("jwxt", fields)

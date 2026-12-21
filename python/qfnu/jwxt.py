@@ -54,6 +54,7 @@ def _action_export(client, command):
         command["semester_start"],
         command["season"] or "auto",
         command["name"],
+        command["confirm"],
     )
 
 
@@ -141,13 +142,14 @@ JWXT_COMMANDS = (
     {"name": "schedule", "summary": "查询课表", "kind": "action", "run": _action_schedule},
     {
         "name": "export",
-        "summary": "把课表导出为 ICS 日历文件（只读）",
+        "summary": "把课表导出为 ICS 日历文件（默认预览，--confirm 写出）",
         "kind": "action",
         "run": _action_export,
         "extra": (
             "--out <路径>（默认 qfnu.ics）",
             "--semester-start <YYYY-MM-DD>（第一周周一；当前学期自动获取，指定学期时需提供）",
             "--season auto|winter|summer（auto 按上课日期切换；另两项为全学期固定作息）",
+            "--confirm（确认预览后写出文件）",
         ),
     },
     {"name": "classrooms", "summary": "查询不上课教室", "kind": "action", "run": _action_classrooms},

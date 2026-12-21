@@ -22,6 +22,12 @@
 教务处课表接口不返回节次时间，这张表是导出 ICS 所需的唯一外部依据。
 """
 
+import datetime
+
+SCHEDULE_EFFECTIVE_DATE = "2026-08-01"
+SUMMER_START = (5, 1)
+SUMMER_END = (10, 1)
+
 # 春、秋、冬季作息：节次 -> (开始, 结束)
 WINTER_SPRING_AUTUMN = {
     1: ("08:05", "08:45"),
@@ -51,6 +57,12 @@ SUMMER.update({
 MORNING_POLITICS = ("08:00", "08:05")
 
 SEASONS = ("winter", "summer")
+
+
+def season_for_date(value):
+    """按课表日期返回应使用的季节，夏季包含五一和十一当天。"""
+    day = value if isinstance(value, datetime.date) else datetime.date.fromisoformat(value)
+    return "summer" if SUMMER_START <= (day.month, day.day) <= SUMMER_END else "winter"
 
 
 def season_table(season="winter"):

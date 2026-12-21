@@ -249,3 +249,50 @@ class IcsExportTest(unittest.TestCase):
             self.assertEqual(run_jwxt(args + ["--confirm"], confirmed_out), 0)
             self.assertFalse(json.loads(confirmed_out.getvalue())["dry_run"])
             self.assertTrue(path.exists())
+
+    def test_week_filter_limits_exported_events(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from qfnu.export import export_ics
+
+        items = [
+            dict(self._items()[0], weeks=[1, 3]),
+            dict(self._items()[0], course_name="另一门课", weeks=[2]),
+        ]
+        fetched = {"ok": True, "items": items, "semester": "", "week": "3", "url": ""}
+        with TemporaryDirectory() as directory, patch(
+            "qfnu.export.fetch_schedule", return_value=fetched
+        ):
+            path = Path(directory) / "week3.ics"
+            result = export_ics(
+                None,
+                "",
+                "03",
+                "",
+                str(path),
+                "2026-09-21",
+                "auto",
+                "",
+                True,
+            )
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["week"], "3")
+            self.assertEqual(result["events"], 1)
+            self.assertIn("DTSTART;TZID=Asia/Shanghai:20261006T080500", path.read_text(encoding="utf-8"))
+            self.assertNotIn("20260922T080500", path.read_text(encoding="utf-8"))
+
+    def test_invalid_export_week_stops_before_fetch(self):
+        from unittest.mock import patch
+        from qfnu.export import export_ics
+
+        with patch("qfnu.export.resolve_semester_start") as resolve, patch(
+            "qfnu.export.fetch_schedule"
+        ) as fetch:
+            for week in ("0", "-1", "1.5", "abc"):
+                with self.subTest(week=week):
+                    result = export_ics(None, "", week, "", "unused.ics", "", "auto", "")
+                    self.assertFalse(result["ok"])
+                    self.assertIn("正整数", result["error"])
+            resolve.assert_not_called()
+            fetch.assert_not_called()

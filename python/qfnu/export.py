@@ -58,6 +58,16 @@ def resolve_semester_start(client, semester, explicit):
     return (today - datetime.timedelta(days=days)).isoformat(), None
 
 
+def resolve_export_week(week):
+    """导出只接受正整周次；空值表示导出所有周。"""
+    value = (week or "").strip()
+    if not value:
+        return None, None
+    if not value.isascii() or not value.isdigit() or int(value) < 1:
+        return None, failure("jwxt", "导出周次必须是正整数", "请用 --week 指定单个周次，例如 --week 3")
+    return int(value), None
+
+
 def escape_text(value):
     """ICS 文本转义。"""
     text = str(value if value is not None else "")
@@ -114,6 +124,19 @@ def dedupe_items(items):
         seen.add(key)
         result.append(item)
     return result
+
+
+def filter_items_by_week(items, week):
+    """把课表条目限制到指定周，避免依赖上游返回的周次范围过滤。"""
+    if week is None:
+        return items
+    selected = []
+    for item in items:
+        weeks = item.get("weeks") or []
+        if weeks and week not in weeks:
+            continue
+        selected.append(dict(item, weeks=[week] if week in weeks else []))
+    return selected
 
 
 def build_events(items, semester_start, season="auto"):
@@ -215,13 +238,17 @@ def render_ics(events, calendar_name="QFNU 课表"):
 
 def export_ics(client, semester, week, mode, output, semester_start, season, name, confirm=False):
     """预览课表导出；只有明确确认后才写出 ICS 文件。"""
+    selected_week, error = resolve_export_week(week)
+    if error:
+        return error
+    week = "" if selected_week is None else str(selected_week)
     semester_start, error = resolve_semester_start(client, semester, semester_start)
     if error:
         return error
     result = fetch_schedule(client, semester, week, mode)
     if not result.get("ok"):
         return result
-    items = result.get("items") or []
+    items = filter_items_by_week(result.get("items") or [], selected_week)
     blocks = dedupe_items(items)
     skipped = sum(not item.get("weeks") for item in blocks)
     try:

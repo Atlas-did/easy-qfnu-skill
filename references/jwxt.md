@@ -162,6 +162,8 @@ Use the page's currently selected `kbjcmsid`; never hard-code it.
 
 Omitting `--semester` exports the current semester. Unless `--semester-start` is supplied, the CLI reads the current teaching week, calculates week 1 Monday, and returns the result in the preview for approval. Supplying `--semester` requires an explicit `--semester-start` that parses as a Monday. Invalid or unresolvable dates fail before the schedule request or file write.
 
+`--week` accepts one positive integer and limits both preview and confirmed ICS to that teaching week. The export filters each course's `weeks` locally, so a full week range returned by JWXT cannot expand beyond the requested week. Invalid values fail before the schedule request or file write. Omit `--week` to export all weeks.
+
 Read-only exam-arrangement query, equivalent to `考试安排查询`: GET the shell to read the default semester, then POST the form the page submits (`ksapQueryForm.action = /jsxsd/xsks/xsksap_list`, `target=fcenter`).
 
 ```text
